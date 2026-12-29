@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#f5b800" />
+  <title>Cat Next Gen VR 360° - Nivelación Chile</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-tap-highlight-color: transparent; }
+    body, html { width: 100%; height: 100%; overflow: hidden; background: #111; font-family: system-ui, sans-serif; }
+    #vr-canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+
+    /* Pantalla Táctil Cat 10" */
+    #cat-display {
+      position: fixed; top: 6px; left: 6px; right: 6px;
+      background: rgba(16, 18, 22, 0.93); border: 2px solid #f5b800; border-radius: 8px;
+      padding: 6px 8px; display: flex; flex-wrap: wrap; justify-content: space-between;
+      align-items: center; color: #fff; font-size: 11px; z-index: 10; gap: 5px;
+    }
+    .hud-group { display: flex; flex-wrap: wrap; gap: 8px; }
+    .hud-group span { font-weight: bold; color: #f5b800; }
+    .hud-actions { display: flex; flex-wrap: wrap; gap: 4px; }
+    .hud-actions button, .hud-actions select {
+      background: #282c34; color: #fff; border: 1px solid #f5b800;
+      padding: 4px 7px; border-radius: 4px; font-size: 11px; font-weight: 600;
+    }
+    .hud-actions button.active { background: #f5b800; color: #111; }
+
+    #task-tip {
+      position: fixed; top: 64px; left: 50%; transform: translateX(-50%);
+      background: rgba(0,0,0,0.78); color: #f5b800; border: 1px solid #555;
+      padding: 4px 12px; border-radius: 5px; font-size: 11px; z-index: 10; text-align: center;
+      max-width: 94%;
+    }
+
+    #stuck-alert {
+      position: fixed; top: 96px; left: 50%; transform: translateX(-50%);
+      background: #c0392b; color: #fff; padding: 7px 14px; border-radius: 6px;
+      font-weight: bold; font-size: 12px; z-index: 20; text-align: center;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.6); animation: pulse 1s infinite;
+    }
+    @keyframes pulse { 50% { opacity: 0.6; } }
+
+    #credits-banner {
+      position: fixed; bottom: 5px; left: 50%; transform: translateX(-50%);
+      background: rgba(0,0,0,0.75); color: #eee; padding: 3px 10px;
+      border-radius: 4px; font-size: 10px; z-index: 10; pointer-events: none; white-space: nowrap;
+    }
+
+    /* Joysticks Táctiles Estilo Cabina Cat */
+    #touch-controls {
+      position: fixed; bottom: 24px; left: 8px; right: 8px;
+      display: flex; justify-content: space-between; align-items: flex-end; pointer-events: none; z-index: 15;
+    }
+    .joy-panel { pointer-events: auto; display: flex; flex-direction: column; align-items: center; gap: 5px; }
+    .mini-btns { display: grid; grid-template-columns: repeat(2, 1fr); gap: 3px; }
+    .mini-btns button {
+      background: rgba(25, 28, 34, 0.92); color: #f5b800; border: 1px solid #666;
+      padding: 5px 6px; border-radius: 4px; font-size: 10px; font-weight: bold;
+    }
+    .mini-btns button.active, .mini-btns button:active { background: #f5b800; color: #111; }
+    .joystick-base {
+      width: 92px; height: 92px; border-radius: 50%;
+      background: rgba(255, 255, 255, 0.14); border: 2px solid #f5b800;
+      position: relative; touch-action: none;
+    }
+    .joystick-knob {
+      width: 38px; height: 38px; border-radius: 50%; background: #f5b800;
+      position: absolute; top: 25px; left: 25px; pointer-events: none;
+    }
+    .joy-label { color: #fff; font-size: 10px; background: rgba(0,0,0,0.7); padding: 2px 6px; border-radius: 4px; }
+
+    /* Modal Galería e Imágenes 360° */
+    .modal {
+      position: fixed; inset: 0; background: rgba(0,0,0,0.86);
+      display: flex; align-items: center; justify-content: center; z-index: 30;
+    }
+    .modal-content {
+      background: #1c1f24; border: 2px solid #f5b800; padding: 16px;
+      border-radius: 8px; width: 92%; max-width: 400px; color: #fff;
+      display: flex; flex-direction: column; gap: 9px; font-size: 12px;
+    }
+    .modal-content input, .modal-content select {
+      padding: 8px; border-radius: 4px; border: 1px solid #555; background: #111; color: #fff;
+    }
+    .modal-btns { display: flex; gap: 8px; justify-content: flex-end; margin-top: 4px; }
+    .modal-btns button { padding: 8px 14px; background: #f5b800; color: #111; border: none; font-weight: bold; border-radius: 4px; }
+    .hidden { display: none !important; }
+  </style>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://unpkg.com"
+      }
+    }
+  </script>
+</head>
+<body>
+  <canvas id="vr-canvas"></canvas>
+
+  <!-- Pantalla Táctil Cat 10" -->
+  <header id="cat-display">
+    <div class="hud-group">
+      <span id="gear-indicator">MARCHA: N</span>
+      <span id="load-indicator">CARGA: 15%</span>
+      <span id="grade-indicator">GRADE: OFF</span>
+      <span id="quality-indicator">NIVELACIÓN: 0%</span>
+    </div>
+    <div class="hud-actions">
+      <select id="work-mode">
+        <option value="base">1. Base Estabilizada (2-4cm)</option>
+        <option value="ditch">2. Apertura de Cuneta</option>
+        <option value="rip">3. Escarificar Calamina</option>
+        <option value="slope">4. Corte Talud en Curva</option>
+      </select>
+      <button id="btn-gyro">Giroscopio: OFF</button>
+      <button id="btn-vr-split">VR Lentes</button>
+      <button id="btn-upload-modal">+ Imágenes 360°</button>
+    </div>
+  </header>
+
+  <div id="task-tip">Modo 1: Baja la hoja (Joy Izq/Der abajo), gira círculo ~30° y activa Grade 2.5%.</div>
+
+  <div id="stuck-alert" class="hidden">
+    ⚠️ ATASCADA: Levanta hoja, gira círculo, baja marcha o activa Ripper
+  </div>
+
+  <div id="credits-banner">
+    Escenario: Chillán Viejo / Ñuble (Día Cordillera) • Colaborador: IA Base 3D
+  </div>
+
+  <!-- Joysticks Táctiles -->
+  <div id="touch-controls">
+    <div class="joy-panel left">
+      <div class="mini-btns">
+        <button data-action="gearUp">R ▲</button>
+        <button data-action="gearDown">F ▼</button>
+        <button data-action="artLeft">Art ↺</button>
+        <button data-action="artRight">Art ↻</button>
+        <button data-action="leanLeft">Lean ◀</button>
+        <button data-action="leanRight">Lean ▶</button>
+      </div>
+      <div id="joy-left" class="joystick-base"><div class="joystick-knob"></div></div>
+      <span class="joy-label">IZQ: Dir / Hoja Izq</span>
+    </div>
+
+    <div class="joy-panel right">
+      <div class="mini-btns">
+        <button data-action="circleLeft">Círculo ↺</button>
+        <button data-action="circleRight">Círculo ↻</button>
+        <button data-action="pitchFwd">Pitch +</button>
+        <button data-action="pitchBack">Pitch -</button>
+        <button id="btn-grade" data-action="toggleGrade">Grade 2.5%</button>
+        <button id="btn-ripper" data-action="toggleRipper">Ripper</button>
+      </div>
+      <div id="joy-right" class="joystick-base"><div class="joystick-knob"></div></div>
+      <span class="joy-label">DER: Desplaz / Hoja Der</span>
+    </div>
+  </div>
+
+  <!-- Modal Galería y Carga de Imágenes 360° -->
+  <div id="upload-modal" class="modal hidden">
+    <div class="modal-content">
+      <h3>Entorno 360° y Créditos de Imágenes</h3>
+      <label>Escenarios rápidos (Ñuble / Chile):</label>
+      <select id="preset-pano">
+        <option value="day">Chillán Viejo - Mediodía despejado</option>
+        <option value="sunset">Ruta a Pinto - Atardecer forestal</option>
+        <option value="fog">Cordillera Ñuble - Mañana con neblina</option>
+      </select>
+      <label>O sube tu propia foto 360° (Street View / Panorámica):</label>
+      <input type="file" id="pano-file" accept="image/*" />
+      <label>Rotar horizonte de la imagen:</label>
+      <input type="range" id="pano-rotate" min="0" max="6.28" step="0.05" value="0" />
+      <input type="text" id="author-name" placeholder="Nombre del colaborador (ej. Juan Pérez)" />
+      <input type="text" id="location-name" placeholder="Ubicación (ej. Camino a Las Trancas)" />
+      <div class="modal-btns">
+        <button id="btn-apply-pano">Aplicar Escenario</button>
+        <button id="btn-close-modal">Cerrar</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module">
+    import * as THREE from 'three';
+
+    // 1. ESCENA, LUCES Y TEXTURAS PROCEDURALES
+    const canvas = document.getElementById('vr-canvas');
+    const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.setSize(window.innerWidth, window.innerHeight);
+
+    const scene = new THREE.Scene();
+    scene.fog = new THREE.FogExp2(0x8ecae6, 0.004);
+
+    const camera = new THREE.PerspectiveCamera(74, window.innerWidth / window.innerHeight, 0.1, 350);
+    const ambientLight = new THREE.AmbientLight(0xffffff, 0.75);
+    scene.add(ambientLight);
+    const sunLight = new THREE.DirectionalLight(0xfff5e0, 1.35);
+    sunLight.position.set(35, 65, 25);
+    scene.add(sunLight);
+
+    function createGeneratedSkyTexture(theme) {
+      const c = document.createElement('canvas');
+      c.width = 1024; c.height = 512;
+      const ctx = c.getContext('2d');
+
+      const grad = ctx.createLinearGradient(0, 0, 0, 270);
+      if (theme === 'sunset') {
+        grad.addColorStop(0, '#1d2b53'); grad.addColorStop(0.55, '#d9534f'); grad.addColorStop(1, '#f0ad4e');
+      } else if (theme === 'fog') {
+        grad.addColorStop(0, '#7f8c8d'); grad.addColorStop(1, '#bdc3c7');
+      } else {
+        grad.addColorStop(0, '#1e6091'); grad.addColorStop(0.65, '#62b6cb'); grad.addColorStop(1, '#bee9e8');
+      }
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, 1024, 270);
+
+      // Cordillera de los Andes
+      ctx.fillStyle = theme === 'sunset' ? '#4a2c40' : '#4a5759';
+      ctx.beginPath(); ctx.moveTo(0, 260);
+      for (let x = 0; x <= 1024; x += 32) {
+        const h = 210 - Math.abs(Math.sin(x * 0.015)) * 45 - Math.cos(x * 0.04) * 18;
+        ctx.lineTo(x, h);
+const ripWorldPos = new THREE.Vector3();
+ripperGroup.getWorldPosition(ripWorldPos);
+const ripDir = new THREE.Vector3(1, 0, 0).applyAxisAngle(new THREE.Vector3(0, 1, 0), state.heading);
+cutVol += applyTerrainWork(ripWorldPos, ripDir, -0.14, 0, true);
+}
+// Mostrar cordón de material frente a la hoja
+windrowMesh.visible = cutVol > 0.03;
+if (windrowMesh.visible) {
+windrowMesh.scale.setScalar(Math.min(1.6, 0.6 + cutVol * 1.4));
+}
+// Cálculo de carga motor y detección de atasco
+const targetLoad = 15 + Math.abs(state.speed) * 4 + cutVol * 65 + (Math.abs(state.circleAngle) < 0.15 && cutVol > 0.1 ? 35 : 0);
+state.engineLoad = THREE.MathUtils.clamp(THREE.MathUtils.lerp(state.engineLoad, targetLoad, dt * 4), 12, 100);
+state.isStuck = state.engineLoad > 94 && Math.abs(state.gear) > 0;
+// Porcentaje de nivelación lograda en la calzada
+let flatCount = 0;
+let sampleCount = 0;
+for (let i = 0; i < posAttr.count; i += 4) {
+if (Math.abs(posAttr.getX(i)) <= 6.0) {
+sampleCount++;
+if (Math.abs(posAttr.getY(i)) < 0.035) flatCount++;
+}
+}
+const qualityPct = Math.round((flatCount / Math.max(1, sampleCount)) * 100);
+// Actualizar HUD Cat 10"
+document.getElementById('gear-indicator').textContent = MARCHA: ${gearNames[state.gear]};
+document.getElementById('load-indicator').textContent = CARGA: ${Math.round(state.engineLoad)}%;
+document.getElementById('grade-indicator').textContent = GRADE: ${state.gradeActive ? '2.5% ON' : 'OFF'};
+document.getElementById('quality-indicator').textContent = NIVELACIÓN: ${qualityPct}%;
+document.getElementById('stuck-alert').classList.toggle('hidden', !state.isStuck);
+// Rotación de cámara dentro de cabina
+camera.rotation.order = 'YXZ';
+camera.rotation.y = state.camYaw;
+camera.rotation.x = state.camPitch;
+}
+function animate() {
+requestAnimationFrame(animate);
+const dt = Math.min(clock.getDelta(), 0.05);
+updateSimulation(dt);
+if (state.vrSplit) {
+const w = window.innerWidth / 2;
+const h = window.innerHeight;
+camera.aspect = w / h;
+camera.updateProjectionMatrix();
+// Ojo Izquierdo
+camera.position.x = -0.032;
+renderer.setScissor(0, 0, w, h);
+renderer.setViewport(0, 0, w, h);
+renderer.render(scene, camera);
+// Ojo Derecho
+camera.position.x = 0.032;
+renderer.setScissor(w, 0, w, h);
+renderer.setViewport(w, 0, w, h);
+renderer.render(scene, camera);
+camera.position.x = 0;
+} else {
+renderer.render(scene, camera);
+}
+}
+window.addEventListener('resize', () => {
+camera.aspect = (state.vrSplit ? window.innerWidth / 2 : window.innerWidth) / window.innerHeight;
+camera.updateProjectionMatrix();
+renderer.setSize(window.innerWidth, window.innerHeight);
+});
+animate();
